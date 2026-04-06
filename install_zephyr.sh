@@ -6,23 +6,28 @@ SCRIPT_NAME="$(basename "$0")"
 DEFAULT_INSTALL_ROOT="/home/${USER}/Tools/zephyr"
 DEFAULT_ZEPHYR_VERSION="v4.3.0"
 DEFAULT_PYTHON_BIN="python3.13"
+DEFAULT_OS_TYPE="auto"
 
 INSTALL_ROOT="${DEFAULT_INSTALL_ROOT}"
 ZEPHYR_VERSION="${DEFAULT_ZEPHYR_VERSION}"
 PYTHON_BIN_NAME="${DEFAULT_PYTHON_BIN}"
+OS_TYPE="${DEFAULT_OS_TYPE}"
 SKIP_DNF=0
+SKIP_APT=0
 
 usage() {
   cat <<EOF
 Usage: ${SCRIPT_NAME} [options]
 
-Install Zephyr RTOS and its toolchain workspace under /home/\${USER}/Tools/zephyr by default.
+Install Zephyr RTOS and its toolchain workspace under /home/${USER}/Tools/zephyr by default.
 
 Options:
   -zv, --zephyr-version <ref>  Zephyr git tag/branch/ref to install (default: ${DEFAULT_ZEPHYR_VERSION})
   -ir, --install-root <path>   Installation root (default: ${DEFAULT_INSTALL_ROOT})
   -pb, --python-bin <python>   Python executable for the venv (default: ${DEFAULT_PYTHON_BIN})
+  --os-type <os>               Target OS type (fedora|ubuntu, default: auto-detect)
   --skip-dnf                   Skip Fedora package installation
+  --skip-apt                   Skip Ubuntu package installation
   -h, --help                   Show this help text
 
 Notes:
@@ -45,11 +50,38 @@ require_command() {
   command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"
 }
 
+detect_os() {
+  local detected_id="unknown"
+  
+  if [[ -r /etc/os-release ]]; then
+    . /etc/os-release
+    detected_id="${ID:-unknown}"
+  fi
+  
+  case "${detected_id}" in
+    fedora)
+      OS_TYPE="fedora"
+      log "Detected OS: Fedora"
+      ;;
+    ubuntu)
+      OS_TYPE="ubuntu"
+      log "Detected OS: Ubuntu"
+      ;;
+    *)
+      if [[ "${OS_TYPE}" != "auto" ]]; then
+        log "Forcing OS type: ${OS_TYPE}"
+      else
+        die "Unknown OS type detected: ${detected_id}. Use --os-type to specify."
+      fi
+      ;;
+  esac
+}
+
 trim() {
   local value="$1"
   value="${value#"${value%%[![:space:]]*}"}"
-  value="${value%"${value##*[![:space:]]}"}"
-  printf '%s' "${value}"
+  value="${value%"${value##*[![:space:]]}"}"  
+  printf '%s' "${value}"  
 }
 
 while [[ $# -gt 0 ]]; do
@@ -69,8 +101,17 @@ while [[ $# -gt 0 ]]; do
       PYTHON_BIN_NAME="$2"
       shift 2
       ;;
+    --os-type)
+      [[ $# -ge 2 ]] || die "Missing value for $1"
+      OS_TYPE="$2"
+      shift 2
+      ;;
     --skip-dnf)
       SKIP_DNF=1
+      shift
+      ;;
+    --skip-apt)
+      SKIP_APT=1
       shift
       ;;
     -h|--help)
@@ -84,19 +125,25 @@ while [[ $# -gt 0 ]]; do
 done
 
 require_command sudo
-require_command dnf
 require_command git
+detect_os
+
+if [[ "${OS_TYPE}" == "fedora" ]]; then
+  require_command dnf
+  if [[ "${SKIP_DNF}" -eq 0 ]]; then
+    log "Fedora-specific package installation will proceed"
+  fi
+elif [[ "${OS_TYPE}" == "ubuntu" ]]; then
+  require_command apt-get
+  if [[ "${SKIP_APT}" -eq 0 ]]; then
+    log "Ubuntu-specific package installation will proceed"
+  fi
+else
+  die "Unsupported OS type: ${OS_TYPE}"  
+fi
+
 require_command uv
 require_command tar
-
-if [[ -r /etc/os-release ]]; then
-  # The dependency list below is based on the current Fedora-specific Zephyr docs.
-  # The script can still run elsewhere, but package installation assumes Fedora.
-  . /etc/os-release
-  if [[ "${ID:-}" != "fedora" ]]; then
-    die "This script currently supports Fedora package installation only. Detected ID='${ID:-unknown}'."
-  fi
-fi
 
 INSTALL_ROOT="$(realpath -m "${INSTALL_ROOT}")"
 VENV_DIR="${INSTALL_ROOT}/.venv"
@@ -149,6 +196,46 @@ install_fedora_packages() {
   "${pkg_cmd[@]}"
 }
 
+install_ubuntu_packages() {
+  log "Installing UV using curl (not available in apt)"
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+
+  log "Updating Ubuntu packages"
+  sudo apt-get update
+
+  log "Installing Ubuntu build-essential (equivalent to Fedora development-tools)"
+  sudo apt-get install -y build-essential
+
+  log "Installing Ubuntu libc-dev (equivalent to Fedora c-development)"
+  sudo apt-get install -y libc-dev
+
+  log "Installing Ubuntu packages required by Zephyr"
+  sudo apt-get install -y \
+    git \
+    cmake \
+    ninja-build \
+    pkgconf \
+    gperf \
+    ccache \
+    dfu-util \
+    dtc \
+    wget \
+    which \
+    python3-pip \
+    python3-setuptools \
+    python3-wheel \
+    python3-tkinter \
+    python3.13 \
+    python3.13-dev \
+    python3.13-tkinter \
+    xz \
+    file \
+    python3-dev \
+    libusb-dev \
+    libsystemd-dev \
+    libsdl2-dev
+}
+
 create_virtualenv() {
   local detected_python
 
@@ -156,7 +243,7 @@ create_virtualenv() {
 
   require_command "${PYTHON_BIN_NAME}"
 
-  if [[ ! -x "${VENV_PYTHON_BIN}" ]]; then
+  if [[ ! -e "${VENV_DIR}" ]]; then
     log "Creating uv virtual environment at ${VENV_DIR}"
     uv venv --python "${PYTHON_BIN_NAME}" --seed "${VENV_DIR}"
   else
@@ -165,12 +252,12 @@ create_virtualenv() {
 
   [[ -x "${PIP_BIN}" ]] || die "pip is not available in ${VENV_DIR}. Remove the venv and rerun the installer."
 
-  detected_python="$("${VENV_PYTHON_BIN}" -c 'import sys; print(f"python{sys.version_info.major}.{sys.version_info.minor}")')"
-  if [[ "${detected_python}" != "${PYTHON_BIN_NAME}" ]]; then
+  detected_python="$(${VENV_PYTHON_BIN} -c 'import sys; print(f"python{sys.version_info.major}.{sys.version_info.minor}")')"
+  if [[ "${detected_python}" != "${PYTHON_BIN_NAME}"; ]]; then
     die "Existing virtual environment uses ${detected_python}, expected ${PYTHON_BIN_NAME}. Remove ${VENV_DIR} and rerun the installer."
   fi
 
-  log "Using Python interpreter for the local virtual environment: $("${VENV_PYTHON_BIN}" --version)"
+  log "Using Python interpreter for the local virtual environment: $(${VENV_PYTHON_BIN} --version)"
 
   log "Upgrading pip in the local virtual environment"
   "${PIP_BIN}" install --upgrade pip
@@ -225,7 +312,7 @@ install_zephyr_sdk() {
 
   [[ -f "${ZEPHYR_DIR}/SDK_VERSION" ]] || die "Unable to find ${ZEPHYR_DIR}/SDK_VERSION"
   sdk_version="$(trim "$(cat "${ZEPHYR_DIR}/SDK_VERSION")")"
-  [[ -n "${sdk_version}" ]] || die "SDK_VERSION file is empty"
+  [[ -z "${sdk_version}" ]] || die "SDK_VERSION file is empty"
 
   log "Installing Zephyr SDK ${sdk_version} under ${INSTALL_ROOT}"
   (
@@ -267,11 +354,22 @@ EOF
 }
 
 main() {
-  if [[ "${SKIP_DNF}" -eq 0 ]]; then
-    install_fedora_packages
-  else
-    log "Skipping Fedora package installation"
-  fi
+  case "${OS_TYPE}" in
+    fedora)
+      if [[ "${SKIP_DNF}" -eq 0 ]]; then
+        install_fedora_packages
+      else
+        log "Skipping Fedora package installation (--skip-dnf)"
+      fi
+      ;;
+    ubuntu)
+      if [[ "${SKIP_APT}" -eq 0 ]]; then
+        install_ubuntu_packages
+      else
+        log "Skipping Ubuntu package installation (--skip-apt)"
+      fi
+      ;;
+  esac
 
   create_virtualenv
   init_or_update_workspace
