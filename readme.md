@@ -1,191 +1,59 @@
-# Zephyr Installer
+# Targeted Zephyr Installer
 
-`install_zephyr.sh` installs a Zephyr RTOS workspace and its supporting toolchain environment under `$HOME/Tools/zephyr` by default.
+`install_zephyr.sh` sets up a Fedora Zephyr workspace for exactly one MCU family at a time. It installs the Python tools and host dependencies Zephyr needs, then fetches only the selected HAL modules and toolchain instead of downloading the complete Zephyr SDK and module manifest.
 
-The script is designed for Fedora and follows the Zephyr Linux getting-started flow with a few explicit constraints:
+## Supported targets
 
-- Fedora host dependencies are installed with `sudo dnf`
-- a local virtual environment is created with `uv`
-- package installation inside that virtual environment is done with standard `pip`, not `uv pip`
-- `west` is installed only inside that local virtual environment
-- the local virtual environment defaults to `python3.13`
-- Zephyr source is installed under `$HOME/Tools/zephyr/zephyrproject`
-- Zephyr SDK is installed under `$HOME/Tools/zephyr`
-- Espressif blobs are fetched for Zephyr ESP32 board support
-- no shell startup files are modified
-- no global environment variables are exported
-- `west zephyr-export` is not run
+| MCU argument | Zephyr modules | Tools installed | Example board |
+| --- | --- | --- | --- |
+| `stm32` | `hal_stm32`, `cmsis` | Zephyr SDK `arm-zephyr-eabi` | `nucleo_g071rb` |
+| `raspberrypi-pico` | `hal_rpi_pico` | Zephyr SDK `arm-zephyr-eabi` | `rpi_pico` |
+| `raspberrypi-4` | None; board support is in Zephyr core | Zephyr SDK `aarch64-zephyr-elf` | `rpi_4b` |
+| `raspberrypi-5` | None; board support is in Zephyr core | Zephyr SDK `aarch64-zephyr-elf` | `rpi_5` |
+| `xiao-esp32c3` | `hal_espressif` | Espressif RISC-V tools and RF blobs | `xiao_esp32c3` |
+| `xiao-esp32c6` | `hal_espressif` | Espressif RISC-V tools and RF blobs | `xiao_esp32c6` |
+| `xiao-esp32s3` | `hal_espressif` | Espressif Xtensa tools and RF blobs | `xiao_esp32s3` |
+| `xiao-esp32` | `hal_espressif` | Tools for the supported XIAO ESP32 variants and RF blobs | `xiao_esp32c3` |
 
-## Default layout
-
-After a successful install, the main paths are:
-
-- `$HOME/Tools/zephyr/.venv`
-- `$HOME/Tools/zephyr/zephyrproject`
-- `$HOME/Tools/zephyr/zephyrproject/zephyr`
-- `$HOME/Tools/zephyr/zephyr-sdk-*`
-
-## Requirements
-
-- Fedora host OS
-- `sudo`
-- `dnf`
-- `git`
-- `uv`
-- `pip` inside the created virtual environment
-- `python3.13`
-- Fedora Python packaging helpers such as `python3-setuptools` and `python3-wheel` are installed by the script
-
-## Python environment behavior
-
-The installer uses both `uv` and `pip`, but for different purposes:
-
-- `uv` is used only to create the local virtual environment
-- `pip` inside that virtual environment is used to upgrade `pip`, install `west`, and satisfy Zephyr Python requirements
-
-This split is intentional. `west packages pip --install` expects `python -m pip` to be available, so package installation is done with standard `pip` rather than `uv pip`.
+`pico`, `rp2040`, `rpi-pico`, `rpi-4b`, `rpi-5`, `esp32`, and the common `xaio-esp32*` spelling are accepted aliases. Run `./install_zephyr.sh --list-targets` for the current list.
 
 ## Usage
 
-Run the installer with defaults:
-
 ```bash
-./install_zephyr.sh
+# STM32 Cortex-M
+./install_zephyr.sh --mcu stm32
+
+# Raspberry Pi Pico / RP2040
+./install_zephyr.sh --mcu raspberrypi-pico
+
+# Raspberry Pi 4 Model B or Raspberry Pi 5
+./install_zephyr.sh --mcu raspberrypi-4
+./install_zephyr.sh --mcu raspberrypi-5
+
+# Seeed XIAO ESP32-C6
+./install_zephyr.sh --mcu xiao-esp32c6
 ```
 
-Install a different Zephyr version or ref:
+Useful options:
 
 ```bash
-./install_zephyr.sh --zephyr-version v4.3.1
+./install_zephyr.sh --mcu stm32 --zephyr-version v4.3.1
+./install_zephyr.sh --mcu stm32 --install-root "$HOME/Tools/zephyr-stm32"
+./install_zephyr.sh --mcu xiao-esp32c3 --skip-dnf
+./install_zephyr.sh --mcu stm32 --python-bin python3.12
 ```
 
-Short option form:
+The installer defaults to `$HOME/Tools/zephyr`, uses a local `uv` virtual environment, and does not modify shell startup files or run `west zephyr-export`. A separate install root per target family avoids mixing HAL modules and toolchains.
 
-```bash
-./install_zephyr.sh -zv v4.3.1
-```
+## After installation
 
-Use a different Python executable for the virtual environment:
-
-```bash
-./install_zephyr.sh --python-bin python3.12
-```
-
-Install into a different root directory:
-
-```bash
-./install_zephyr.sh --install-root "$HOME/Tools/custom-zephyr"
-```
-
-Skip the Fedora package installation step:
-
-```bash
-./install_zephyr.sh --skip-dnf
-```
-
-Show help:
-
-```bash
-./install_zephyr.sh --help
-```
-
-## Project session setup
-
-`zephyr-env.sh` is a source-able project environment script template. It sets the current shell session up to use the installed Zephyr workspace without modifying global shell startup files.
-
-It exports:
-
-- `ZEPHYR_BASE`
-- `ZEPHYR_SDK_INSTALL_DIR`
-- `ZEPHYR_TOOLCHAIN_VARIANT=zephyr`
-- `PATH` with `$HOME/Tools/zephyr/.venv/bin` prepended
-
-Use it from a project shell:
+Source the provided environment script before using `west`:
 
 ```bash
 source /path/to/zephyr-env.sh
+west build -b nucleo_g071rb samples/hello_world
 ```
 
-By default it expects the Zephyr install at `$HOME/Tools/zephyr`. To override that for a project:
+The installer writes `<install-root>/zephyr-target.env`. `zephyr-env.sh` reads it automatically to select the correct toolchain variant: `zephyr` for STM32/Pico or `espressif` for ESP32. ESP32 profiles therefore do not require a Zephyr SDK installation.
 
-```bash
-export ZEPHYR_TOOLS_ROOT="$HOME/Tools/custom-zephyr"
-source /path/to/zephyr-env.sh
-```
-
-After sourcing it, you can generate VS Code workspace files for the current project:
-
-```bash
-source /home/mmalabanan/Projects/install_zephyr/zephyr-env.sh
-zephyr_vscode_init
-```
-
-Or generate them into a different project directory:
-
-```bash
-source /home/mmalabanan/Projects/install_zephyr/zephyr-env.sh
-zephyr_vscode_init /path/to/your/zephyr-app
-```
-
-This writes:
-
-- `.vscode/c_cpp_properties.json`
-- `.vscode/tasks.json`
-- `.vscode/launch.json`
-
-The generated tasks automatically source `zephyr-env.sh` before invoking `west`.
-
-## Building in the terminal
-
-Source the environment script, change into the Zephyr application directory, and run `west build`:
-
-```bash
-source /home/mmalabanan/Projects/install_zephyr/zephyr-env.sh
-cd /path/to/your/zephyr-app
-west build -b nucleo_l432kc
-```
-
-Pristine rebuild:
-
-```bash
-west build -p always -b nucleo_l432kc
-```
-
-Use an explicit build directory:
-
-```bash
-west build -b nucleo_l432kc -d build/nucleo_l432kc
-```
-
-Flash:
-
-```bash
-west flash
-```
-
-Debug:
-
-```bash
-west debug
-```
-
-Check the active Zephyr environment:
-
-```bash
-echo "$ZEPHYR_BASE"
-echo "$ZEPHYR_SDK_INSTALL_DIR"
-which west
-west --version
-```
-
-## Notes
-
-- The script creates the local virtual environment with `uv`, then uses standard `pip` inside that environment to install `west` and the rest of the Python dependencies.
-- The script uses `west sdk install` to install the full SDK under the selected install root.
-- Project-level wrapper scripts can set `ZEPHYR_SDK_INSTALL_DIR`, `ZEPHYR_BASE`, or other environment variables as needed.
-- `zephyr_vscode_init` generates VS Code configuration files with resolved Zephyr paths for the target project directory.
-- If an older run created the virtual environment without `pip`, remove `$HOME/Tools/zephyr/.venv` and rerun the installer.
-- If Python requirements fail while building `hidapi`, ensure the Fedora packages `pkgconf-pkg-config` and `libusb1-devel` are installed, then rerun the installer with `--skip-dnf` only if those packages are already present.
-- If Python requirements fail while compiling `hidapi` with `libudev.h: No such file or directory`, install `systemd-devel`.
-- On Fedora 43, the installer now defaults the Zephyr virtual environment to `python3.13` instead of the system-default Python 3.14 to reduce compatibility risk with Python packages in Zephyr's dependency set.
-- If `west build -p always` references an old `ZEPHYR_BASE` such as `/opt/zephyrproject/zephyr`, remove the existing project `build/` directory and rebuild so CMake can regenerate against the current Zephyr install.
+For ESP32, `west espressif install` provides the target tools and `west blobs fetch hal_espressif` downloads the required RF blobs. The generic `xiao-esp32` target intentionally installs the tooling needed by C3, C6, and S3 boards; select a specific board argument when only one is needed.
