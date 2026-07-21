@@ -1,6 +1,6 @@
 # Targeted Zephyr Installer
 
-`install_zephyr.sh` sets up a Fedora Zephyr workspace for exactly one MCU family at a time. It installs the Python tools and host dependencies Zephyr needs, then fetches only the selected HAL modules and toolchain instead of downloading the complete Zephyr SDK and module manifest.
+`install_zephyr.sh` sets up a Debian-family Zephyr workspace for exactly one MCU family at a time. It installs the Python tools and host dependencies Zephyr needs, then fetches only the selected HAL modules and toolchain instead of downloading the complete Zephyr SDK and module manifest.
 
 ## Supported targets
 
@@ -39,11 +39,23 @@ Useful options:
 ```bash
 ./install_zephyr.sh --mcu stm32 --zephyr-version v4.3.1
 ./install_zephyr.sh --mcu stm32 --install-root "$HOME/Tools/zephyr-stm32"
-./install_zephyr.sh --mcu xiao-esp32c3 --skip-dnf
+./install_zephyr.sh --mcu xiao-esp32c3 --skip-apt
 ./install_zephyr.sh --mcu stm32 --python-bin python3.12
 ```
 
-The installer defaults to `$HOME/Tools/zephyr`, uses a local `uv` virtual environment, and does not modify shell startup files or run `west zephyr-export`. A separate install root per target family avoids mixing HAL modules and toolchains.
+The installer defaults to `$HOME/Tools/zephyr`, uses a local standard-Python virtual environment, and does not modify shell startup files or run `west zephyr-export`. A separate install root per target family avoids mixing HAL modules and toolchains.
+
+On Debian and Debian-derived systems, the installer runs:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  build-essential git cmake ninja-build gperf ccache device-tree-compiler wget \
+  python3 python3-venv python3-pip python3-setuptools python3-wheel python3-dev \
+  pkg-config libusb-1.0-0-dev libudev-dev xz-utils file
+```
+
+`--skip-dnf` remains accepted as a backward-compatible alias for `--skip-apt`, but it now skips APT installation.
 
 ## After installation
 

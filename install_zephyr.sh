@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Targeted Zephyr RTOS environment installer for Fedora.
+# Targeted Zephyr RTOS environment installer for Debian-family systems.
 
 set -euo pipefail
 
@@ -9,13 +9,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DEFAULT_INSTALL_ROOT="${HOME}/Tools/zephyr"
 DEFAULT_ZEPHYR_VERSION="v4.3.0"
-DEFAULT_PYTHON_BIN="python3.13"
+DEFAULT_PYTHON_BIN="python3"
 
 INSTALL_ROOT="${DEFAULT_INSTALL_ROOT}"
 ZEPHYR_VERSION="${DEFAULT_ZEPHYR_VERSION}"
 PYTHON_BIN_NAME="${DEFAULT_PYTHON_BIN}"
 MCU_TYPE=""
-SKIP_DNF=0
+SKIP_APT=0
 INSTALL_ROOT_SET=0
 
 VENV_DIR=""
@@ -56,7 +56,7 @@ Options:
   -zv, --zephyr-version <ref>   Zephyr git tag/branch/ref (default: ${DEFAULT_ZEPHYR_VERSION})
   -ir, --install-root <path>    Installation root; skips the prompt
   -pb, --python-bin <python>    Python for the venv (default: ${DEFAULT_PYTHON_BIN})
-  --skip-dnf                    Skip Fedora package installation
+  --skip-apt                    Skip APT package installation
   --list-targets                Print supported MCU types and exit
   -h, --help                    Show this help text
 
@@ -97,7 +97,7 @@ while [[ $# -gt 0 ]]; do
     -zv|--zephyr-version) [[ $# -ge 2 ]] || die "Missing value for $1"; ZEPHYR_VERSION="$2"; shift 2 ;;
     -ir|--install-root) [[ $# -ge 2 ]] || die "Missing value for $1"; INSTALL_ROOT="$2"; INSTALL_ROOT_SET=1; shift 2 ;;
     -pb|--python-bin) [[ $# -ge 2 ]] || die "Missing value for $1"; PYTHON_BIN_NAME="$2"; shift 2 ;;
-    --skip-dnf) SKIP_DNF=1; shift ;;
+    --skip-apt|--skip-dnf) SKIP_APT=1; shift ;;
     --list-targets) list_targets; exit 0 ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown argument: $1" ;;
@@ -190,22 +190,24 @@ prompt_install_root() {
   [[ -z "${input}" ]] || INSTALL_ROOT="${input}"
 }
 
-install_fedora_packages() {
-  log "Upgrading Fedora packages"
-  sudo dnf -y upgrade
-  log "Installing Fedora packages required by Zephyr"
-  sudo dnf -y group install development-tools c-development
-  sudo dnf -y install git cmake ninja-build gperf ccache dtc wget which xz file \
-    python3-pip python3-setuptools python3-wheel python3.13 python3.13-devel \
-    python3-devel pkgconf-pkg-config libusb1-devel systemd-devel
+install_apt_packages() {
+  log "Refreshing APT package metadata"
+  sudo apt-get update
+  log "Installing Debian packages required by Zephyr"
+  sudo apt-get install -y --no-install-recommends \
+    build-essential \
+    git cmake ninja-build gperf ccache device-tree-compiler wget \
+    python3 python3-venv python3-pip python3-setuptools python3-wheel python3-dev \
+    pkg-config libusb-1.0-0-dev libudev-dev \
+    xz-utils file
 }
 
 create_virtualenv() {
   mkdir -p "${INSTALL_ROOT}"
   require_command "${PYTHON_BIN_NAME}"
   if [[ ! -x "${VENV_PYTHON_BIN}" ]]; then
-    log "Creating virtual environment at ${VENV_DIR}"
-    uv venv --python "${PYTHON_BIN_NAME}" --seed "${VENV_DIR}"
+    log "Creating Python virtual environment at ${VENV_DIR}"
+    "${PYTHON_BIN_NAME}" -m venv "${VENV_DIR}"
   fi
   [[ -x "${PIP_BIN}" ]] || die "pip is not available in ${VENV_DIR}; remove that venv and retry."
   log "Installing west"
@@ -289,14 +291,17 @@ main() {
   [[ -n "${MCU_TYPE}" ]] || die "--mcu is required. Run '${SCRIPT_NAME} --list-targets' for supported values."
   select_target
   require_command sudo
-  require_command dnf
+  require_command apt-get
   require_command git
-  require_command uv
-  [[ -r /etc/os-release ]] && { . /etc/os-release; [[ "${ID:-}" == fedora ]] || die "Fedora is required; detected '${ID:-unknown}'."; }
+  if [[ -r /etc/os-release ]]; then
+    . /etc/os-release
+    [[ "${ID:-}" == "debian" || "${ID_LIKE:-}" == *debian* ]] \
+      || die "A Debian-family OS is required; detected '${ID:-unknown}'."
+  fi
   [[ "${INSTALL_ROOT_SET}" -eq 1 ]] || prompt_install_root
   resolve_paths
   log "Target: ${TARGET_NAME}; install root: ${INSTALL_ROOT}"
-  [[ "${SKIP_DNF}" -eq 1 ]] || install_fedora_packages
+  [[ "${SKIP_APT}" -eq 1 ]] || install_apt_packages
   create_virtualenv
   init_or_update_workspace
   install_python_requirements
