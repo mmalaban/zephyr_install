@@ -8,7 +8,7 @@ SCRIPT_NAME="$(basename "$0")"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DEFAULT_INSTALL_ROOT="${HOME}/Tools/zephyr"
-DEFAULT_ZEPHYR_VERSION="v4.3.0"
+DEFAULT_ZEPHYR_VERSION="v4.4.2"
 DEFAULT_PYTHON_BIN="python3.13"
 
 INSTALL_ROOT="${DEFAULT_INSTALL_ROOT}"
@@ -80,7 +80,7 @@ trim() {
 
 list_targets() {
   cat <<'EOF'
-stm32             modules: hal_stm32 cmsis; SDK: arm-zephyr-eabi
+stm32             modules: hal_stm32 cmsis_6; SDK: arm-zephyr-eabi
 raspberrypi-pico  modules: hal_rpi_pico; SDK: arm-zephyr-eabi
 raspberrypi-4     modules: none (Zephyr core); SDK: aarch64-zephyr-elf
 raspberrypi-5     modules: none (Zephyr core); SDK: aarch64-zephyr-elf
@@ -111,7 +111,7 @@ select_target() {
   case "${normalized}" in
     stm32|stm32-*)
       TARGET_NAME="stm32"
-      TARGET_MODULES=(hal_stm32 cmsis)
+      TARGET_MODULES=(hal_stm32 cmsis_6)
       TARGET_SDK_TOOLCHAINS=(arm-zephyr-eabi)
       TARGET_TOOLCHAIN_VARIANT="zephyr"
       TARGET_BOARD_EXAMPLE="nucleo_g071rb"

@@ -48,8 +48,8 @@ _zephyr_env_find_sdk_dir() {
   return 1
 }
 
-ZEPHYR_TOOLS_ROOT="${ZEPHYR_TOOLS_ROOT:-${HOME}/Tools/zephyr}"
-ZEPHYR_TOOLS_ROOT="$(realpath -m "${ZEPHYR_TOOLS_ROOT}")"
+ZEPHYR_TOOLS_ROOT="${ZEPHYR_TOOLS_ROOT:-/home/mmalabanan/Tools/zephyr}"
+ZEPHYR_TOOLS_ROOT="${ZEPHYR_TOOLS_ROOT:-/home/mmalabanan/Tools/zephyr}"
 ZEPHYR_VENV_DIR="${ZEPHYR_TOOLS_ROOT}/.venv"
 ZEPHYR_WORKSPACE_DIR="${ZEPHYR_TOOLS_ROOT}/zephyrproject"
 ZEPHYR_BASE="${ZEPHYR_WORKSPACE_DIR}/zephyr"
